@@ -5,9 +5,11 @@ import { SetupNavigator } from './SetupNavigator';
 import { AuthNavigator } from './AuthNavigator';
 import { useAuthStore } from '@/features/auth/store';
 import { useAppStore } from '@/store/appStore';
+import { VerifyEmailScreen, ChangePasswordScreen } from '@/screens';
 
 export const RootNavigator: React.FC = () => {
   const isAuthenticated = useAuthStore(state => state.isAuthenticated);
+  const accountGate   = useAuthStore(state => state.accountGate);
   const farmsLoaded   = useAppStore(state => state.farmsLoaded);
   const setupComplete = useAppStore(state => state.setupComplete);
   const setSetupComplete = useAppStore(state => state.setSetupComplete);
@@ -30,6 +32,10 @@ export const RootNavigator: React.FC = () => {
   if (!isAuthenticated) {
     return <AuthNavigator />;
   }
+
+  // The server opens nothing else until this is done (see AccountGate in auth.store)
+  if (accountGate === 'verify_email') return <VerifyEmailScreen />;
+  if (accountGate === 'change_password') return <ChangePasswordScreen />;
 
   if (!farmsLoaded) {
     return (

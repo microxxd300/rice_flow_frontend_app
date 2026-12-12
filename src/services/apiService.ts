@@ -14,6 +14,10 @@ export interface UserProfile {
   barangay: string;
   municipality: string;
   province: string;
+  // The account gate (backend apps/accounts/authentication.py): a new sign-up confirms its
+  // email, and an account the admin made replaces its temporary password, before anything else
+  email_verified?: boolean;
+  must_change_password?: boolean;
 }
 
 export interface LoginRequest {
@@ -129,6 +133,16 @@ export const authPasswordResetRequest = (email: string) =>
 export const authPasswordResetConfirm = (data: {
   email: string; code: string; new_password: string; new_password2: string;
 }) => apiClient.post<{ detail: string }>(API_ROUTES.auth.passwordResetConfirm, data);
+
+export const authVerifyEmailRequest = () =>
+  apiClient.post<{ detail: string; email_verified: boolean }>(API_ROUTES.auth.verifyEmailRequest, {});
+
+export const authVerifyEmailConfirm = (code: string) =>
+  apiClient.post<UserProfile>(API_ROUTES.auth.verifyEmailConfirm, { code });
+
+export const authChangePassword = (data: {
+  current_password: string; new_password: string; new_password2: string;
+}) => apiClient.post<LoginResponse & { detail: string }>(API_ROUTES.auth.changePassword, data);
 
 export const authProfile = () =>
   apiClient.get<UserProfile>(API_ROUTES.auth.profile);
@@ -352,6 +366,10 @@ export const apiActivity = {
   // Notices about the admin's changes to this farmer's farms, cycles or planted variety
   notices: (after?: number) =>
     apiClient.get<FarmerNotice[]>(`${API_ROUTES.activity.notices}${after ? `?after=${after}` : ''}`),
+  // Read state lives on the server, so the bell agrees with the other devices
+  markRead: (id: number, read: boolean) =>
+    apiClient.post<{ id: number; read: boolean }>(API_ROUTES.activity.noticeRead(id), { read }),
+  markAllRead: () => apiClient.post<{ updated: number }>(API_ROUTES.activity.noticesReadAll, {}),
 };
 
 // ── Progress ───────────────────────────────────────────────────────────────

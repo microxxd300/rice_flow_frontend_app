@@ -48,6 +48,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ color = '#11
   const { bottom }               = useSafeAreaInsets();
   const notifications            = useAppStore(st => st.notifications);
   const markNotificationRead     = useAppStore(st => st.markNotificationRead);
+  const markNotificationUnread   = useAppStore(st => st.markNotificationUnread);
   const markAllNotificationsRead = useAppStore(st => st.markAllNotificationsRead);
   const removeNotification       = useAppStore(st => st.removeNotification);
   const [open, setOpen]          = useState(false);
@@ -149,14 +150,24 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ color = '#11
                           </View>
                         </View>
                       </View>
-                      <TouchableOpacity
-                        onPress={() => removeNotification(item.id)}
-                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                        activeOpacity={0.6}
-                        accessibilityLabel={tr.notifDismiss}
-                      >
-                        <Ionicons name="close" size={17} color="#9CA3AF" />
-                      </TouchableOpacity>
+                      <View style={s.cardActions}>
+                        <TouchableOpacity
+                          onPress={() => removeNotification(item.id)}
+                          hitSlop={{ top: 10, bottom: 6, left: 10, right: 10 }}
+                          activeOpacity={0.6}
+                          accessibilityLabel={tr.notifDismiss}
+                        >
+                          <Ionicons name="close" size={17} color="#9CA3AF" />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => (item.read ? markNotificationUnread(item.id) : markNotificationRead(item.id))}
+                          hitSlop={{ top: 6, bottom: 10, left: 10, right: 10 }}
+                          activeOpacity={0.6}
+                          accessibilityLabel={item.read ? tr.notifMarkUnread : tr.notifMarkRead}
+                        >
+                          <Ionicons name={item.read ? 'mail-unread-outline' : 'mail-open-outline'} size={17} color="#6B7280" />
+                        </TouchableOpacity>
+                      </View>
                     </TouchableOpacity>
                   );
                 }}
@@ -212,6 +223,7 @@ const s = StyleSheet.create({
     flexDirection: 'row', alignItems: 'flex-start', gap: 12, padding: 14, borderRadius: 20, backgroundColor: '#FFFFFF',
     shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 1,
   },
+  cardActions:     { alignItems: 'center', justifyContent: 'space-between', alignSelf: 'stretch', gap: 14 },
   cardUnread:      { borderWidth: 1.5, borderColor: '#A7E3C9' },
   iconTile:        { width: 42, height: 42, borderRadius: 14, justifyContent: 'center', alignItems: 'center' },
   cardTop:         { flexDirection: 'row', alignItems: 'center', gap: 6 },

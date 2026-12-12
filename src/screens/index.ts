@@ -43,3 +43,5 @@ export { FarmMapTaggingScreen }     from './FarmMapTaggingScreen';
 export { AnalysisLoadingScreen }    from './AnalysisLoadingScreen';
 export { SuitabilityResultsScreen } from './SuitabilityResultsScreen';
 export { PlantingGuideHandoffScreen } from './PlantingGuideHandoffScreen';
+export { VerifyEmailScreen } from './VerifyEmailScreen';
+export { ChangePasswordScreen } from './ChangePasswordScreen';

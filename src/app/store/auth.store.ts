@@ -1,8 +1,8 @@
 import { create } from 'zustand';
 import { storage } from '@/services/storage';
 import { STORAGE_KEYS } from '@/constants/api';
-import { authLogin, authRegister, authProfile, apiFarms } from '@/services/apiService';
-import { apiClient } from '@/services/api';
+import { authLogin, authRegister, authProfile, apiFarms, type UserProfile } from '@/services/apiService';
+import { apiClient, onAccountGate } from '@/services/api';
 import { tokenStorage } from '@/services/tokenStorage';
 import { useAppStore } from '@/store/appStore';
 import { useLanguageStore } from '@/store/languageStore';
@@ -27,10 +27,24 @@ interface User {
   name: string;
 }
 
+/**
+ * Something the account must do before the rest of RiceFlow opens (the server refuses
+ * everything else with 403 until then): a new sign-up confirms its email, and an account the
+ * admin made replaces the temporary password from its email.
+ */
+export type AccountGate = 'verify_email' | 'change_password' | null;
+
+export const gateOf = (profile: Partial<UserProfile> | null | undefined): AccountGate => {
+  if (profile?.must_change_password) return 'change_password';
+  if (profile?.email_verified === false) return 'verify_email';
+  return null;
+};
+
 interface AuthState {
   isAuthenticated: boolean;
   user: User | null;
   isLoading: boolean;
+  accountGate: AccountGate;
 
   setUser: (user: User | null) => void;
   setIsAuthenticated: (value: boolean) => void;
@@ -46,6 +60,26 @@ interface AuthState {
   }) => Promise<void>;
   logout: () => Promise<void>;
   initializeAuth: () => Promise<void>;
+  /** The gate's screen finished: keep the new tokens (a password change sends them) and load the app. */
+  passGate: (profile: UserProfile, tokens?: { access_token: string; refresh_token: string }) => Promise<void>;
+}
+
+/** After sign-in (and after the gate): this account's language, farms and setup state. */
+async function loadSignedInData(): Promise<void> {
+  // Load THIS account's language (falls back to English for a new user).
+  // Must run after the USER key is written — that's how the store scopes it.
+  await useLanguageStore.getState().loadLanguage().catch(() => {});
+
+  // Pre-load farms into global store
+  let farmCount = 0;
+  try {
+    const farmsRes = await apiFarms.list();
+    useAppStore.getState().setFarms(farmsRes.data);
+    await restoreSelectedFarm(farmsRes.data);
+    farmCount = farmsRes.data.length;
+  } catch {}
+  await establishSetupFlag(farmCount);
+  useAppStore.getState().setFarmsLoaded(true);
 }
 
 /**
@@ -150,6 +184,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   isAuthenticated: false,
   user: null,
   isLoading: false,
+  accountGate: null,
 
   setUser: user => set({ user }),
   setIsAuthenticated: value => set({ isAuthenticated: value }),
@@ -181,22 +216,17 @@ export const useAuthStore = create<AuthState>((set) => ({
       await storage.setItem(STORAGE_KEYS.USER, storeUser);
       useAppStore.getState().setUser(profile);
 
-      // Load THIS account's language (falls back to English for a new user).
-      // Must run after the USER key is written — that's how the store scopes it.
-      await useLanguageStore.getState().loadLanguage().catch(() => {});
+      // Email not confirmed yet, or a temporary password: that screen first, the farms after
+      const gate = gateOf(profile);
+      if (gate) {
+        await useLanguageStore.getState().loadLanguage().catch(() => {});
+        set({ user: storeUser, isAuthenticated: true, isLoading: false, accountGate: gate });
+        return;
+      }
 
-      // Pre-load farms into global store
-      let farmCount = 0;
-      try {
-        const farmsRes = await apiFarms.list();
-        useAppStore.getState().setFarms(farmsRes.data);
-        await restoreSelectedFarm(farmsRes.data);
-        farmCount = farmsRes.data.length;
-      } catch {}
-      await establishSetupFlag(farmCount);
-      useAppStore.getState().setFarmsLoaded(true);
+      await loadSignedInData();
 
-      set({ user: storeUser, isAuthenticated: true, isLoading: false });
+      set({ user: storeUser, isAuthenticated: true, isLoading: false, accountGate: null });
     } catch (error) {
       set({ isLoading: false });
       throw error;
@@ -233,7 +263,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       // Back to English in memory so the next account on this device doesn't
       // inherit this user's language. Their own key stays saved for next login.
       useLanguageStore.getState().resetLanguage();
-      set({ user: null, isAuthenticated: false, isLoading: false });
+      set({ user: null, isAuthenticated: false, isLoading: false, accountGate: null });
     } catch (error) {
       set({ isLoading: false });
       throw error;
@@ -265,7 +295,11 @@ export const useAuthStore = create<AuthState>((set) => ({
         set({ user: cleanUser, isAuthenticated: true, isLoading: false });
         // Only the name and email are stored on the phone; the rest of the profile
         // (barangay, municipality, province) comes from the server
-        authProfile().then(res => useAppStore.getState().setUser(res.data)).catch(() => {});
+        authProfile().then(res => {
+          useAppStore.getState().setUser(res.data);
+          const gate = gateOf(res.data);
+          if (gate) useAuthStore.setState({ accountGate: gate });
+        }).catch(() => {});
         // Load farms in background, decide setup state, then mark loaded —
         // RootNavigator waits for farmsLoaded, so the setup flag is ready by then
         apiFarms.list()
@@ -275,7 +309,8 @@ export const useAuthStore = create<AuthState>((set) => ({
             return res.data.length;
           })
           .catch(() => 0)
-          .then(count => establishSetupFlag(count))
+          // A gated account's farms answered 403, not "no farms": decide setup after the gate
+          .then(count => (useAuthStore.getState().accountGate ? undefined : establishSetupFlag(count)))
           .finally(() => useAppStore.getState().setFarmsLoaded(true));
       } else {
         set({ isAuthenticated: false, user: null, isLoading: false });
@@ -284,4 +319,21 @@ export const useAuthStore = create<AuthState>((set) => ({
       set({ isAuthenticated: false, user: null, isLoading: false });
     }
   },
+
+  passGate: async (profile, tokens) => {
+    if (tokens) await tokenStorage.setTokens(tokens.access_token, tokens.refresh_token);
+    useAppStore.getState().setUser(profile);
+    set({ isLoading: true });
+    useAppStore.getState().setFarmsLoaded(false);
+    await loadSignedInData();
+    set({ accountGate: gateOf(profile), isLoading: false });
+  },
 }));
+
+// Any request the server refuses because the account isn't ready opens the right screen
+onAccountGate(code => {
+  const gate: AccountGate = code === 'password_change_required' ? 'change_password' : 'verify_email';
+  if (useAuthStore.getState().isAuthenticated && useAuthStore.getState().accountGate !== gate) {
+    useAuthStore.setState({ accountGate: gate });
+  }
+});
