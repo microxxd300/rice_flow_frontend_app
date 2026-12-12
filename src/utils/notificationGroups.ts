@@ -1,4 +1,5 @@
 import type { AppNotification } from '@/store/appStore';
+import { ADMIN_NOTICE_KINDS } from '@/utils/farmerNotices';
 
 /**
  * The bell's tabs: Farm is what the app tells the farmer (weather, the guide, logs, scans);
@@ -7,7 +8,7 @@ import type { AppNotification } from '@/store/appStore';
 export type NotificationTab = 'all' | 'farm' | 'admin';
 
 export const notificationGroup = (n: AppNotification): Exclude<NotificationTab, 'all'> =>
-  n.notice ? 'admin' : 'farm';
+  n.notice && ADMIN_NOTICE_KINDS.has(n.notice.kind) ? 'admin' : 'farm';
 
 export function notificationsFor(list: AppNotification[], tab: NotificationTab): AppNotification[] {
   return tab === 'all' ? list : list.filter(n => notificationGroup(n) === tab);

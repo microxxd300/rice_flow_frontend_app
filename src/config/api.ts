@@ -16,6 +16,9 @@ export const API_ROUTES = {
     logout:   'auth/logout/',
     passwordResetRequest: 'auth/password-reset/request/',
     passwordResetConfirm: 'auth/password-reset/confirm/',
+    verifyEmailRequest:   'auth/verify-email/request/',
+    verifyEmailConfirm:   'auth/verify-email/confirm/',
+    changePassword:       'auth/change-password/',
   },
   token: {
     refresh: 'token/refresh/',
@@ -70,5 +73,7 @@ export const API_ROUTES = {
   },
   activity: {
     notices: 'activity/notices/',
+    noticeRead: (id: number) => `activity/notices/${id}/read/`,
+    noticesReadAll: 'activity/notices/read-all/',
   },
 } as const;

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { Vibration } from 'react-native';
-import type { UserProfile, Farm, Recommendation, WeatherResponse } from '@/services/apiService';
+import { apiActivity, type UserProfile, type Farm, type Recommendation, type WeatherResponse } from '@/services/apiService';
 import { storage } from '@/services/storage';
 import { STORAGE_KEYS } from '@/constants/api';
 import { isAppLog } from '@/utils/progressLogs';
@@ -15,7 +15,8 @@ export interface AppNotification {
   body:      string;
   category?: string;          // optional Planting Guide category to deep-link to
   icon?:     string;          // Ionicons name (default chosen by category)
-  notice?:   { kind: string; params: Record<string, string | number> };  // admin notice, worded by the bell
+  notice?:   { kind: string; params: Record<string, string | number> };  // server notice, worded by the bell
+  serverId?: number;          // the server notice's id: its read state is saved there too
   createdAt: number;          // ms epoch
   read:      boolean;
 }
@@ -62,8 +63,9 @@ interface AppState {
   hydrateSelectedFarm:      (id: number | null) => void;
   setLatestRecommendation:  (rec: Recommendation | null) => void;
   setLatestGuide:           (guide: any | null) => void;
-  addNotification:          (n: Omit<AppNotification, 'id' | 'createdAt' | 'read'>) => void;
+  addNotification:          (n: Omit<AppNotification, 'id' | 'createdAt' | 'read'> & { read?: boolean }) => void;
   markNotificationRead:     (id: string) => void;
+  markNotificationUnread:   (id: string) => void;
   markAllNotificationsRead: () => void;
   removeNotification:       (id: string) => void;
   hydrateNotifications:     (list: AppNotification[]) => void;
@@ -87,6 +89,18 @@ interface AppState {
   setWeatherAlertsEnabled:  (on: boolean) => void;
   hydrateNotifSettings:     (notif: boolean, weather: boolean) => void;
   reset:                    () => void;
+}
+
+/** Mark one bell notification read or unread, on the phone and (for server notices) on the
+    server. Offline the phone keeps the change; the server catches up at the next tap. */
+function setReadState(id: string, read: boolean): void {
+  const before = useAppStore.getState().notifications;
+  const target = before.find(n => n.id === id);
+  if (!target || target.read === read) return;
+  const list = before.map(n => n.id === id ? { ...n, read } : n);
+  useAppStore.setState({ notifications: list });
+  storage.setItem(STORAGE_KEYS.NOTIFICATIONS, list).catch(() => {});
+  if (target.serverId != null) apiActivity.markRead(target.serverId, read).catch(() => {});
 }
 
 export const useAppStore = create<AppState>((set) => ({
@@ -216,19 +230,20 @@ export const useAppStore = create<AppState>((set) => ({
     const list = [next, ...state.notifications].slice(0, NOTIFICATION_LIMIT);
     set({ notifications: list });
     storage.setItem(STORAGE_KEYS.NOTIFICATIONS, list).catch(() => {});
-    try { Vibration.vibrate(50); } catch {}   // short haptic buzz
+    if (!next.read) {
+      try { Vibration.vibrate(50); } catch {}   // short haptic buzz
+    }
   },
 
-  markNotificationRead: (id) => {
-    const list = useAppStore.getState().notifications.map(n => n.id === id ? { ...n, read: true } : n);
-    set({ notifications: list });
-    storage.setItem(STORAGE_KEYS.NOTIFICATIONS, list).catch(() => {});
-  },
+  markNotificationRead: (id) => setReadState(id, true),
+  markNotificationUnread: (id) => setReadState(id, false),
 
   markAllNotificationsRead: () => {
-    const list = useAppStore.getState().notifications.map(n => ({ ...n, read: true }));
+    const before = useAppStore.getState().notifications;
+    const list = before.map(n => ({ ...n, read: true }));
     set({ notifications: list });
     storage.setItem(STORAGE_KEYS.NOTIFICATIONS, list).catch(() => {});
+    if (before.some(n => n.serverId != null && !n.read)) apiActivity.markAllRead().catch(() => {});
   },
 
   removeNotification: (id) => {

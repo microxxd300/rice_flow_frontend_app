@@ -3,7 +3,7 @@ import type { AppNotification } from '@/store/appStore';
 
 const n = (id: string, read: boolean, admin = false): AppNotification => ({
   id, title: id, body: '', createdAt: 0, read,
-  ...(admin ? { notice: { kind: 'farm_deleted', params: {} } } : {}),
+  ...(admin ? { notice: { kind: 'farm_removed', params: {} } } : {}),
 });
 
 describe('notification tabs', () => {
@@ -12,6 +12,13 @@ describe('notification tabs', () => {
   it('puts the agriculturist notices under Admin and the rest under Farm', () => {
     expect(notificationGroup(list[0])).toBe('farm');
     expect(notificationGroup(list[2])).toBe('admin');
+  });
+
+  it('puts the server daily reminders and account notices under Farm', () => {
+    const reminder: AppNotification = { ...n('harvest', false), notice: { kind: 'harvest_soon', params: {} } };
+    const welcome: AppNotification = { ...n('welcome', false), notice: { kind: 'welcome', params: {} } };
+    expect(notificationGroup(reminder)).toBe('farm');
+    expect(notificationGroup(welcome)).toBe('farm');
   });
 
   it('filters by tab', () => {

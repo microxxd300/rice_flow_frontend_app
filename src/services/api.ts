@@ -4,6 +4,16 @@ import { tokenStorage } from './tokenStorage';
 const BASE_URL: string = (API_CONFIG as any).baseURL as string;
 const DEFAULT_TIMEOUT: number = (API_CONFIG as any).timeout ?? 30000;
 
+// The server's 403 codes for an account that must confirm its email or replace a temporary
+// password first (backend apps/accounts/authentication.py)
+const GATE_CODES = new Set(['email_not_verified', 'password_change_required']);
+let gateHandler: ((code: string) => void) | null = null;
+
+/** The auth store listens here, so any refused request opens the right screen. */
+export function onAccountGate(handler: (code: string) => void): void {
+  gateHandler = handler;
+}
+
 class ApiClient {
   private getToken(): Promise<string | null> {
     return tokenStorage.getAccessToken();
@@ -78,6 +88,7 @@ class ApiClient {
       const body = await res.json().catch(() => ({ detail: res.statusText }));
       const err: any = new Error(`HTTP ${res.status}`);
       err.response = { status: res.status, data: body };
+      if (res.status === 403 && GATE_CODES.has(body?.code)) gateHandler?.(body.code);
       throw err;
     }
 

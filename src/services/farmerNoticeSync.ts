@@ -7,7 +7,8 @@ import { noticeIcon } from '@/utils/farmerNotices';
 let running = false;
 
 /**
- * Puts the admin's new notices for this farmer into the bell. Only notices newer than
+ * Puts the server's new notices for this farmer into the bell (the admin's changes, the
+ * daily reminders, account notices). Only notices newer than
  * the last one seen on this phone are fetched, so each shows once. Failures are quiet:
  * the next app open tries again.
  */
@@ -25,6 +26,7 @@ export async function syncFarmerNotices(): Promise<void> {
       useAppStore.getState().addNotification({
         title: n.title, body: n.body, icon: noticeIcon(n.kind),
         notice: { kind: n.kind, params: n.params },
+        serverId: n.id, read: !!n.read,
       });
     }
     await storage.setItem(STORAGE_KEYS.LAST_NOTICE_ID, Math.max(...fresh.map(n => n.id)));
